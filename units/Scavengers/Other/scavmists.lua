@@ -39,8 +39,8 @@ local lvlParams = {
         waterspawns = "armlship armbats armserp armcrus corshark corbats corfship corssub corcrus corhal corhal armpship corpship armanac corsnap legner armpship corpship armanac corsnap legner armpship corpship armanac corsnap legner",
         unitspawnrange = 275, 
         turretspawnrange = 375, 
-        landunitburst = 15, --remember, around 50% actually ends up spawning on average due to burnblow+sprayangle interaction
-        landturretburst = 6, --same here
+        landunitburst = 10, --remember, around 50% actually ends up spawning on average due to burnblow+sprayangle interaction
+        landturretburst = 4, --same here
         waterburst = 10, --remember, around 50% actually ends up spawning on average due to burnblow+sprayangle interaction
 	},
 	["xxl"] = {
@@ -57,11 +57,11 @@ local lvlParams = {
 
         --unitspawning
         landunitspawns = "armmeatball armassimilator armpwt4 armraz corthermite corakt4 corkarg cordemon armmar armlun corshiva corsok armmar armlun corshiva corsok armmar armlun corshiva corsok armmar armlun corshiva corsok armmar armlun corshiva corsok",
-        landturretspawns = "armpb armflak armminivulc corhllllt corflak legbombard legflak corminibuzz armlwall cormwall armlwall cormwall armlwall cormwall",
+        landturretspawns = "armflak armminivulc corhllllt corflak legbombard legflak corminibuzz armlwall cormwall legrwall armlwall cormwall legrwall armlwall cormwall legrwall",
         waterspawns = "armlun armlun armlship armlship armlship armbats armserp armcrus armcrus corshark corbats corfship corfship corfship corfship corssub corcrus corcrus corsok corsok ",
         unitspawnrange = 300, 
         turretspawnrange = 400, 
-        landunitburst = 20, --remember, around 50% actually ends up spawning on average due to burnblow+sprayangle interaction
+        landunitburst = 10, --remember, around 50% actually ends up spawning on average due to burnblow+sprayangle interaction
         landturretburst = 8, --same here
         waterburst = 12, --remember, around 50% actually ends up spawning on average due to burnblow+sprayangle interaction
 
@@ -84,7 +84,6 @@ for lvl, stats in pairs(lvlParams) do
 		cancloak = true,
         initcloaked = true,
 		decloakonfire = false,
-		category = "ALL BOT MOBILE WEAPON NOTSUB NOTSHIP NOTAIR NOTHOVER SURFACE EMPABLE",
 		collisionvolumeoffsets = "0 0 0",
 		collisionvolumescales = "64 24 64",
 		collisionvolumetype = "CylY",
@@ -124,7 +123,7 @@ for lvl, stats in pairs(lvlParams) do
 			model_author = "SethDGamre",
 			normaltex = "unittextures/Arm_normal.dds",
 			paralyzemultiplier = 0.001,
-			subfolder = "scavengers",
+			subfolder = "Scavengers",
             inheritxpratemultiplier = 0.1,
 			childreninheritxp = "BOTCANNON",
 			parentsinheritxp = "BOTCANNON",
@@ -185,7 +184,6 @@ for lvl, stats in pairs(lvlParams) do
 				soundhitwet = "",
 				soundstart = "",
 				sprayangle = 18000,
-				targetborder = 1,
 				turret = true,
 				weapontype = "Cannon",
 				weaponvelocity = 3000,
@@ -193,7 +191,8 @@ for lvl, stats in pairs(lvlParams) do
 					spawns_name = stats.landunitspawns,
 					spawns_surface = "LAND",
 					spawns_mode = "random",
-                    spawns_ceg = "scav-spawnexplo",
+                    spawns_ceg = "scav-spawnexplo-medium",
+					spawns_stun = 1
 				},
 				damage = {
 					default = 0,
@@ -229,7 +228,6 @@ for lvl, stats in pairs(lvlParams) do
 				soundhitwet = "",
 				soundstart = "",
 				sprayangle = 18000,
-				targetborder = 1,
 				turret = true,
 				weapontype = "Cannon",
 				weaponvelocity = 3000,
@@ -238,7 +236,8 @@ for lvl, stats in pairs(lvlParams) do
 					spawns_surface = "LAND",
 					spawns_mode = "random",
 					spawns_expire = 60,
-                    spawns_ceg = "scav-spawnexplo",
+                    spawns_ceg = "scav-spawnexplo-medium",
+					spawns_stun = 1
 				},
 				damage = {
 					default = 0,
@@ -275,7 +274,6 @@ for lvl, stats in pairs(lvlParams) do
 				soundhitwet = "",
 				soundstart = "",
 				sprayangle = 18000,
-				targetborder = 1,
 				turret = true,
 				weapontype = "Cannon",
 				weaponvelocity = 3000,
@@ -283,7 +281,8 @@ for lvl, stats in pairs(lvlParams) do
 					spawns_name = stats.waterspawns,
 					spawns_surface = "SEA",
 					spawns_mode = "random",
-                    spawns_ceg = "scav-spawnexplo",
+                    spawns_ceg = "scav-spawnexplo-medium",
+					spawns_stun = 1
 				},
 				damage = {
 					default = 0,

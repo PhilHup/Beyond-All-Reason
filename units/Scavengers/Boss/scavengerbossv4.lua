@@ -1,14 +1,13 @@
 local playerCountScale = 1
 if Spring.Utilities.Gametype.IsScavengers() then
-	playerCountScale = (#Spring.GetTeamList() - 2) /
-		8 -- -2 because scavs and gaia shouldn't count, divided by 8 because we use 8 player games as a baseline
+	playerCountScale = math.min(1, (#Spring.GetTeamList() - 2) / 8) -- -2 because scavs and gaia shouldn't count, divided by 8 because we use 8 player games as a baseline
 end
 
 local baseValues = { --format: {value, multiplier}
 
 	--health related
-	autoHeal = { 10, 1.15 },
-	health = { 650000, 1.15 },
+	autoHeal = { 10 * playerCountScale, 1.15 },
+	health = { math.min(800000 * playerCountScale, 10000000), 1.15 },
 
 	--DPS related
 	botCannonProjectiles = { 3 * playerCountScale, 1.15 },
@@ -68,7 +67,6 @@ for difficulty, stats in pairs(difficultyParams) do
 		canmove = true,
 		capturable = false,
 		capturespeed = 1800,
-		category = "ALL WEAPON NOTSUB COMMANDER NOTSHIP NOTAIR NOTHOVER SURFACE CANBEUW EMPABLE",
 		collisionvolumeoffsets = "0 12 0",
 		collisionvolumescales = "111 207 111",
 		collisionvolumetype = "CylY",
@@ -95,7 +93,6 @@ for difficulty, stats in pairs(difficultyParams) do
 		movementclass = "SCAVCOMMANDERBOT",
 		nochasecategory = "ALL",
 		objectname = "Units/scavboss/scavengerbossv4.s3o",
-		pushresistant = true,
 		radardistance = 2000,
 		radaremitheight = 54,
 		reclaimable = false,
@@ -120,7 +117,6 @@ for difficulty, stats in pairs(difficultyParams) do
 			paralyzemultiplier = 0.025,
 			subfolder = "",
 			i18nfromunit = 'scavengerbossv4',
-			stockpileLimit = 1,
 		},
 		featuredefs = {
 			dead = {
@@ -214,7 +210,6 @@ for difficulty, stats in pairs(difficultyParams) do
 				edgeeffectiveness = 1,
 				explosiongenerator = "custom:laserhit-medium-red",
 				firestarter = 10,
-				impulseboost = 0,
 				impulsefactor = 0,
 				largebeamlaser = true,
 				laserflaresize = 30,
@@ -232,8 +227,6 @@ for difficulty, stats in pairs(difficultyParams) do
 				soundstartvolume = 20,
 				soundtrigger = 1,
 				sprayangle = 500,
-				targetmoveerror = 0,
-				targetborder = 0.2,
 				thickness = 5.5,
 				tolerance = 4500,
 				turret = true,
@@ -242,7 +235,7 @@ for difficulty, stats in pairs(difficultyParams) do
 				weaponvelocity = 920,
 				damage = {
 					default = stats.minigunDamage,
-					vtol = stats.minigunDamage/3,
+					vtol = stats.minigunDamage/2,
 				},
 			},
 			torpedo = {
@@ -261,10 +254,8 @@ for difficulty, stats in pairs(difficultyParams) do
 				edgeeffectiveness = 0.15,
 				explosiongenerator = "custom:genericshellexplosion-small-uw",
 				flighttime = 1.75,
-				groundbounce = true,
 				gravityaffected = "true",
 				mygravity = 0.2,
-				impulseboost = 0.123,
 				impulsefactor = 0.123,
 				model = "cordepthcharge.s3o",
 				name = "Depthcharge launcher",
@@ -297,7 +288,6 @@ for difficulty, stats in pairs(difficultyParams) do
 				cratermult = 0,
 				edgeeffectiveness = 0.65,
 				explosiongenerator = "custom:genericshellexplosion-medium",
-				impulseboost = 0.8,
 				impulsefactor = 0.8,
 				intensity = 0.2,
 				mygravity = 1,
@@ -340,7 +330,6 @@ for difficulty, stats in pairs(difficultyParams) do
 				edgeeffectiveness = 0.45,
 				explosiongenerator = "custom:genericshellexplosion-large",
 				gravityaffected = "true",
-				impulseboost = 0.123,
 				impulsefactor = 0.123,
 				intensity = 1.1,
 				mygravity = 0.03,
@@ -380,7 +369,6 @@ for difficulty, stats in pairs(difficultyParams) do
 				explosiongenerator = "custom:genericshellexplosion-large-bomb",
 				firestarter = 20,
 				flighttime = 2.33,
-				impulseboost = 0.123,
 				impulsefactor = 0.123,
 				model = "banishermissile.s3o",
 				name = "Missile Launcher",
@@ -421,7 +409,7 @@ for difficulty, stats in pairs(difficultyParams) do
 			eaterbeam = {
 				areaofeffect = 300,
 				avoidfeature = false,
-				beamtime = 1,
+				beamtime = 1.2,
 				--burst = 2,
 				--burstrate = 0.33,
 				camerashake = 2000,
@@ -434,7 +422,6 @@ for difficulty, stats in pairs(difficultyParams) do
 				explosiongenerator = "custom:laserhit-large-blue",
 				firestarter = 90,
 				firetolerance = 90,
-				impulseboost = 0,
 				impulsefactor = 0,
 				intensity = 0.5,
 				largebeamlaser = true,
@@ -443,7 +430,7 @@ for difficulty, stats in pairs(difficultyParams) do
 				noselfdamage = true,
 				--proximitypriority = -0.2,
 				range = 600,
-				reloadtime = 0.33,
+				reloadtime = 0.30,
 				rgbcolor = "0.5 0.2 0.8",
 				rgbcolor2 = "0.6 0.4 0.8",
 				scrollspeed = -5,
@@ -485,8 +472,6 @@ for difficulty, stats in pairs(difficultyParams) do
 				firestarter = 100,
 				firesubmersed = false,
 				gravityaffected = true,
-				groundbounce = true,
-				impulseboost = 0,
 				impulsefactor = 0,
 				intensity = 4,
 				name = "SPECIAL Darkmatter Photon-Disruptor",
@@ -513,7 +498,7 @@ for difficulty, stats in pairs(difficultyParams) do
 				},
 			},
 			turbo_missilelauncher = {
-				areaofeffect = 250,
+				areaofeffect = 350,
 				avoidfeature = false,
 				burnblow = true,
 				burst = 6,
@@ -527,7 +512,6 @@ for difficulty, stats in pairs(difficultyParams) do
 				explosiongenerator = "custom:genericshellexplosion-large-bomb",
 				firestarter = 20,
 				flighttime = 2.33,
-				impulseboost = 0.123,
 				impulsefactor = 0.123,
 				model = "banishermissile.s3o",
 				name = "TURBO Missile Launcher",
@@ -545,7 +529,7 @@ for difficulty, stats in pairs(difficultyParams) do
 				soundhit = "corban_b",
 				soundhitwet = "splsmed",
 				soundstart = "corban_a",
-				sprayangle = 4000,
+				sprayangle = 6000,
 				startvelocity = 600,
 				texture1 = "null",
 				texture2 = "railguntrail",
@@ -562,7 +546,7 @@ for difficulty, stats in pairs(difficultyParams) do
 				wobble = 5000,
 				damage = {
 					default = stats.missileDamage/6,
-					vtol = stats.missileDamage,
+					vtol = stats.missileDamage*2,
 				},
 			},
 			turbo_napalm = {
@@ -581,7 +565,6 @@ for difficulty, stats in pairs(difficultyParams) do
 				explosiongenerator = "custom:burnfire",
 				explosionscar = true,
 				hightrajectory = 1,
-				impulseboost = 0.123,
 				impulsefactor = 0.123,
 				intensity = 0.2,
 				mygravity = 0.32,
@@ -603,6 +586,14 @@ for difficulty, stats in pairs(difficultyParams) do
 				turret = true,
 				weapontype = "Cannon",
 				weaponvelocity = 450,
+				customparams = {
+					area_onhit_ceg = "fire-area-75-repeat",
+					area_onhit_damageCeg = "burnflamexl-gen",
+					area_onhit_resistance = "fire",
+					area_onhit_damage = 20,
+					area_onhit_range = 150,
+					area_onhit_time = 12,
+				},
 				damage = {
 					default = stats.shotgunDamage/3,
 					subs = stats.shotgunDamage/4,
@@ -626,7 +617,6 @@ for difficulty, stats in pairs(difficultyParams) do
 				explosiongenerator = "custom:laserhit-medium-red",
 				firestarter = 10,
 				impactonly = true,
-				impulseboost = 0,
 				impulsefactor = 0,
 				largebeamlaser = true,
 				laserflaresize = 30,
@@ -645,8 +635,6 @@ for difficulty, stats in pairs(difficultyParams) do
 				soundstartvolume = 20,
 				soundtrigger = true,
 				sprayangle = 1000,
-				targetmoveerror = 0,
-				targetborder = 0.2,
 				thickness = 5.5,
 				tolerance = 4500,
 				turret = true,
@@ -655,7 +643,7 @@ for difficulty, stats in pairs(difficultyParams) do
 				weaponvelocity = 920,
 				damage = {
 					default = stats.minigunDamage*4,
-					vtol = (stats.minigunDamage*4)/3,
+					vtol = (stats.minigunDamage*4)/2,
 					subs = stats.minigunDamage,
 				},
 			},
@@ -670,7 +658,6 @@ for difficulty, stats in pairs(difficultyParams) do
 				edgeeffectiveness = 0.45,
 				explosiongenerator = "custom:genericshellexplosion-large",
 				gravityaffected = "true",
-				impulseboost = 0.123,
 				impulsefactor = 0.123,
 				intensity = 1.1,
 				mygravity = 0.3,
@@ -715,12 +702,11 @@ for difficulty, stats in pairs(difficultyParams) do
 				gravityaffected = "true",
 				heightboostfactor = 8,
 				--hightrajectory = 1,
-				impulseboost = 0.5,
 				impulsefactor = 0.5,
 				intensity = 0.9,
 				leadbonus = 0,
 				metalpershot = 96,
-				model = "Units/coruwmex.s3o",
+				model = "Units/cormex.s3o",
 				--mygravity = 0.22,
 				name = "SPECIAL Epic Squad Cannon",
 				noselfdamage = true,
@@ -734,7 +720,6 @@ for difficulty, stats in pairs(difficultyParams) do
 				soundhitwet = "splshbig",
 				soundstart = "lrpcshot3",
 				soundstartvolume = 50,
-				targetborder = 1.0,
 				turret = true,
 				waterbounce = true,
 				bounceSlip = 0.74,
@@ -747,6 +732,7 @@ for difficulty, stats in pairs(difficultyParams) do
 					spawns_name = "squadarmsptkt4 squadcorkarganetht4 squadcorakt4  squadcorakt4  squadcorakt4  squadcorakt4 squadcorakt4 squadarmpwt4 squadarmpwt4 squadarmpwt4 squadarmpwt4 squadarmpwt4",
 					spawns_surface = "LAND",
 					spawns_mode = "random",
+					stockpilelimit = 1,
 				},
 				damage = {
 					default = 0,
@@ -762,7 +748,6 @@ for difficulty, stats in pairs(difficultyParams) do
 				explosiongenerator = "",
 				gravityaffected = "true",
 				hightrajectory = 1,
-				impulseboost = 0.123,
 				impulsefactor = 0.123,
 				name = "VTOL Sensor",
 				noselfdamage = true,
@@ -792,7 +777,6 @@ for difficulty, stats in pairs(difficultyParams) do
 				explosiongenerator = "",
 				gravityaffected = "true",
 				hightrajectory = 1,
-				impulseboost = 0.123,
 				impulsefactor = 0.123,
 				name = "Spam Unit Sensor",
 				noselfdamage = true,
@@ -822,7 +806,6 @@ for difficulty, stats in pairs(difficultyParams) do
 				explosiongenerator = "",
 				gravityaffected = "true",
 				hightrajectory = 1,
-				impulseboost = 0.123,
 				impulsefactor = 0.123,
 				name = "Nearby Ground Unit Sensor",
 				noselfdamage = true,
@@ -852,7 +835,6 @@ for difficulty, stats in pairs(difficultyParams) do
 				explosiongenerator = "",
 				gravityaffected = "true",
 				hightrajectory = 1,
-				impulseboost = 0.123,
 				impulsefactor = 0.123,
 				name = "Far Unit Sensor",
 				noselfdamage = true,
@@ -881,12 +863,11 @@ for difficulty, stats in pairs(difficultyParams) do
 				explosiongenerator = "",
 				gravityaffected = "true",
 				hightrajectory = 1,
-				impulseboost = 0.123,
 				impulsefactor = 0.123,
 				name = "TurboWeaponGapDelay",
 				noselfdamage = true,
 				projectiles = math.floor((10/stats.turboWeaponOnTime*100) + 0.5), -- after delay, when 200-300 additional projectiles are fired, the turbo weapon is disabled.
-				range = 99999, 
+				range = 99999,
 				reloadtime = 1/stats.turboWeaponOffTime*100, --when 10+(health%/4) shots are fired, select a turbo weapon and enable it.
 				rgbcolor = "0.7 0.3 1.0",
 				rgbcolor2 = "0.8 0.6 1.0",
@@ -905,7 +886,7 @@ for difficulty, stats in pairs(difficultyParams) do
 		},
 		weapons = {
 			[1] = {
-				badtargetcategory = "VTOL",
+				--badtargetcategory = "VTOL",
 				def = "machinegun",
 				onlytargetcategory = "NOTSUB",
 				burstControlWhenOutOfArc = 1,
@@ -950,7 +931,7 @@ for difficulty, stats in pairs(difficultyParams) do
 				onlytargetcategory = "NOTSHIP",
 			},
 			[10] = {
-				badtargetcategory = "SURFACE",
+				--badtargetcategory = "SURFACE",
 				def = "turbo_machinegun",
 				onlytargetcategory = "NOTSUB",
 				burstControlWhenOutOfArc = 3,
