@@ -1,325 +1,417 @@
+local gadget = gadget ---@type Gadget
+
 function gadget:GetInfo()
-    return {
-        name    = 'Cluster Munitions',
-        desc    = 'Custom behavior for projectiles that explode and split on impact.',
-        author  = 'efrec',
-        version = '1.0',
-        date    = '2024-05',
-        license = 'GNU GPL, v2 or later',
-        layer   = 0,
-        enabled = true
-    }
+	return {
+		name    = 'Cluster Munitions',
+		desc    = 'Projectiles split and scatter on impact.',
+		author  = 'efrec',
+		version = '1.1',
+		date    = '2024-06-07',
+		license = 'GNU GPL, v2 or later',
+		layer   = 10, -- before fx_watersplash; Explosion is reverse iterated
+		enabled = true
+	}
 end
 
 if not gadgetHandler:IsSyncedCode() then return false end
 
---------------------------------------------------------------------------------------------------------------
--- Configuration ---------------------------------------------------------------------------------------------
+--------------------------------------------------------------------------------
+-- Configuration ---------------------------------------------------------------
 
--- Default settings -----------------------------------------------------------------------------------------
+-- Default settings ------------------------------------------------------------
 
-local defaultSpawnDef = "cluster_munition"         -- def used, by default
-local defaultSpawnNum = 5                          -- number of spawned projectiles, by default
-local defaultTtl      = 300                        -- detonate projectiles after time = ttl, by default
-local defaultVelocity = 240                        -- speed of spawned projectiles, by default
-local defaultBouncing = false                      -- whether sub-munitions 'bounce' off of units, by default
+local defaultSpawnTtl = 5		 -- detonate projectiles after time = ttl, by default
 
--- General settings ------------------------------------------------------------------------------------------
+-- General settings ------------------------------------------------------------
 
-local customParamName = "cluster"                  -- in the weapondef, the parameter name to set to `true`
-local maxSplitNumber  = 20                         -- protect game performance against stupid ideas
-local minBulkReflect  = 80000                      -- smallest unit bulk that causes reflection as if terrain
+local minSpawnNumber = 3         -- minimum number of spawned projectiles
+local maxSpawnNumber = 24        -- protect game performance against stupid ideas
+local minUnitBounces = "armpw"   -- smallest unit (name) that "bounces" projectiles at all
+local minBulkReflect = 800       -- smallest unit bulk that "reflects" as if terrain
+local waterDepthCoef = 0.1       -- reduce "separation" from ground in water by a multiple
 
--- CustomParams setup ---------------------------------------------------------------------------------------
+-- CustomParams setup ----------------------------------------------------------
+--
+--   weapon = {
+--       type := "Cannon"
+--       customparams = {
+--           cluster_def    := <string> | nil (see defaults)
+--           cluster_number := <number> | nil (see defaults)
+--       },
+--   },
+--
+--   <cluster_def> = {
+--       weaponvelocity := <number> -- Will be ignored in favor of range if possible.
+--       range          := <number> -- Preferred over and replaces weaponvelocity.
+--   }
 
---    primary_weapon = {
---        customparams = {
---            cluster  = true,
---           [def      = <string>,]
---           [number   = <integer>,]
---           [bouncing = true | false,]
---        },
---    },
---    cluster_munition = {
---       [maxvelocity = <number>,]
---       [range       = <number>,]
---    }
+--------------------------------------------------------------------------------
+-- Localize --------------------------------------------------------------------
 
---------------------------------------------------------------------------------------------------------------
--- Localize --------------------------------------------------------------------------------------------------
+local DirectionsUtil = VFS.Include("LuaRules/Gadgets/Include/DirectionsUtil.lua")
 
-local abs    = math.abs
-local sign   = math.sgn
-local max    = math.max
-local min    = math.min
-local rand   = math.random
-local sqrt   = math.sqrt
-local cos    = math.cos
-local sin    = math.sin
+local max   = math.max
+local min   = math.min
+local rand  = math.random
+local diag  = math.diag
+local sqrt  = math.sqrt
+local cos   = math.cos
+local sin   = math.sin
+local atan2 = math.atan2
 
-local spGetGroundHeight  = Spring.GetGroundHeight
-local spGetGroundNormal  = Spring.GetGroundNormal
-local spGetUnitDefID     = Spring.GetUnitDefID
-local spGetUnitPosition  = Spring.GetUnitPosition
-local spGetUnitRadius    = Spring.GetUnitRadius
-local spGetUnitsInSphere = Spring.GetUnitsInSphere
-local spSpawnProjectile  = Spring.SpawnProjectile
+local spGetGroundHeight       = Spring.GetGroundHeight
+local spGetGroundNormal       = Spring.GetGroundNormal
+local spGetUnitDefID          = Spring.GetUnitDefID
+local spGetUnitPosition       = Spring.GetUnitPosition
+local spGetUnitRadius         = Spring.GetUnitRadius
+local spGetUnitsInSphere      = Spring.GetUnitsInSphere
+local spSpawnProjectile       = Spring.SpawnProjectile
 
-local GAME_SPEED         = Game.gameSpeed
-local mapGravity         = Game.gravity / GAME_SPEED / GAME_SPEED * -1
+local gameSpeed  = Game.gameSpeed
+local mapGravity = Game.gravity / (gameSpeed * gameSpeed) * -1
 
-local SetWatchExplosion  = Script.SetWatchExplosion
+--------------------------------------------------------------------------------
+-- Initialize ------------------------------------------------------------------
 
---------------------------------------------------------------------------------------------------------------
--- Initialize ------------------------------------------------------------------------------------------------
+local maxUnitRadius = 0
 
--- Reusable tables for reducing garbage
+for _, unitDef in pairs(UnitDefs) do
+	maxUnitRadius = max(maxUnitRadius, unitDef.radius)
+end
 
-local weaponCache = {
-    explVel = 0,
-    explAoe = 0,
-    def     = defaultSpawnDef,
-    number  = defaultSpawnNum,
-    projDef = 0,
-    projVel = defaultVelocity / GAME_SPEED,
-    projTtl = defaultTtl,
-    check   = 0
-}
-
-local spawnCache  = {
-    pos     = { 0, 0, 0 },
-    speed   = { 0, 0, 0 },
-    owner   = 0,
-    ttl     = defaultTtl,
-    gravity = mapGravity,
-}
-
--- Information table for cluster weapons
+defaultSpawnTtl = defaultSpawnTtl * gameSpeed
 
 local spawnableTypes = {
-    Cannon            = true  ,
-    EMGCannon         = true  ,
-    Fire              = false , -- but possible
-    LightningCannon   = false , -- but possible
-    MissileLauncher   = false , -- but possible
+	Cannon = true,
 }
 
-local dataTable      = {} -- Info on each cluster weapon.
-local wDefNamesToIDs = {} -- Says it on the tin
+local clusterWeaponDefs = {}
 
-for wdid, wdef in pairs(WeaponDefs) do
-    wDefNamesToIDs[wdef.name] = wdid
+for unitDefID, unitDef in ipairs(UnitDefs) do
+	for _, weapon in pairs(unitDef.weapons) do
+		local weaponDefID, weaponDef = weapon.weaponDef, WeaponDefs[weapon.weaponDef]
+		local clusterDefName = weaponDef.customParams.cluster_def
 
-    if wdef.customParams and wdef.customParams[customParamName] then
-        dataTable[wdid] = {}
-        dataTable[wdid].explAoe  = wdef.damageAreaOfEffect            or 12
-        dataTable[wdid].explVel  = wdef.explosionSpeed                or (8 + max(30, wdef.damages[0] / 20)) / (9 + sqrt(max(30, wdef.damages[0] / 20)) * 0.7) * 0.5
-        dataTable[wdid].bouncing = wdef.customParams.bouncing         or defaultBouncing
-        dataTable[wdid].number   = tonumber(wdef.customParams.number) or defaultSpawnNum
-        dataTable[wdid].def      = wdef.customParams.def              or (string.split(wdef.name, "_"))[1] .. '_' .. defaultSpawnDef
+		if clusterDefName then
+			local clusterDef = WeaponDefNames[clusterDefName]
+			local clusterCount = tonumber(weaponDef.customParams.cluster_number)
 
-        dataTable[wdid].projDef  = -1
-        dataTable[wdid].projTtl  = defaultTtl
-        dataTable[wdid].projVel  = defaultVelocity / GAME_SPEED
-        dataTable[wdid].colDist  = max(12, sqrt(dataTable[wdid].explAoe))
-    end
+			if clusterCount < minSpawnNumber or clusterCount > maxSpawnNumber then
+				Spring.Log(gadget:GetInfo().name, LOG.WARNING, weaponDef.name .. ': cluster_count of ' .. clusterCount .. ', clamping to ' .. minSpawnNumber .. '-' .. maxSpawnNumber)
+				clusterCount = math.clamp(clusterCount, minSpawnNumber, maxSpawnNumber)
+			end
+
+			if clusterDef then
+				if spawnableTypes[clusterDef.type] then
+					local clusterRange = clusterDef.range or 0
+					local clusterSpeed
+					if clusterRange > 0 then
+						clusterSpeed = sqrt(clusterRange * math.abs(mapGravity)) -- velocity @ 45deg to hit range
+					else
+						clusterSpeed = clusterDef.projectilespeed
+					end
+
+					clusterWeaponDefs[weaponDefID] = {
+						number      = clusterCount,
+						weaponID    = clusterDef.id,
+						weaponSpeed = clusterSpeed,
+						weaponTtl   = clusterDef.flighttime or defaultSpawnTtl,
+					}
+				else
+					Spring.Log(gadget:GetInfo().name, LOG.ERROR, 'Invalid weapon spawn type: ' .. clusterDef.type)
+				end
+			else
+				Spring.Log(gadget:GetInfo().name, LOG.ERROR, 'Could not find weapon def matching cluster_def: ' .. clusterDefName)
+			end
+		end
+	end
 end
 
--- Information for cluster munitions
-
-for wdid, data in pairs(dataTable) do
-    local cmdid = wDefNamesToIDs[data.def]
-    local cmdef = WeaponDefs[cmdid]
-
-    dataTable[wdid].projDef = cmdid
-    dataTable[wdid].projTtl = cmdef.ttl or defaultTtl
-
-    -- Range and velocity are closely related so may be in disagreement. Average them (more or less):
-    local projVel = cmdef.projectileSpeed or cmdef.startvelocity
-    projVel = projVel and projVel * GAME_SPEED or defaultVelocity
-    if cmdef.range > 10 then
-        local rangeVel = sqrt(cmdef.range * abs(mapGravity)) -- inverse range calc for launch @ 45deg
-        dataTable[wdid].projVel = (projVel + rangeVel) / 2
-    else
-        dataTable[wdid].projVel = projVel
-    end
-
-    -- We check for collisions within a radius:
-    dataTable[wdid].colDist = max(dataTable[wdid].colDist, dataTable[wdid].projVel / 120)
-
-    -- Prevent the grenade apocalypse:
-    if dataTable[cmdid] ~= nil then
-        Spring.Echo('[clustermun] [warn] Preventing recursive explosions: ' .. cmdid)
-        dataTable[cmdid] = nil
-    end
-
-    -- Remove unspawnable projectiles:
-    if spawnableTypes[cmdef.type] ~= true then
-        Spring.Echo('[clustermun] [warn] Invalid spawned weapon type: ' ..
-            dataTable[wdid].def .. ' is not spawnable (' .. (cmdef.type or 'nil!') .. ')')
-        dataTable[wdid] = nil
-    end
+local removeIDs = {}
+for weaponDefID, weaponData in pairs(clusterWeaponDefs) do
+	if clusterWeaponDefs[weaponData.weaponID] and clusterWeaponDefs[clusterWeaponDefs[weaponData.weaponID].weaponID] then
+		removeIDs[weaponData.weaponID] = true
+	end
+end
+for weaponDefID in pairs(removeIDs) do
+	Spring.Log(gadget:GetInfo().name, LOG.ERROR, 'Preventing nested explosions: ' .. WeaponDefs[weaponDefID].name)
+	clusterWeaponDefs[weaponDefID] = nil
 end
 
--- Information on how sturdy units are, basically
+local unitBulks = {} -- Projectiles scatter away more against higher bulk values.
 
-local unitBulk = {}
-for udid, udef in pairs(UnitDefs) do
-    unitBulk[udid] = min(
-        (   sqrt(udef.health) +
-            sqrt(udef.metalCost) * udef.xsize * udef.zsize * sqrt(udef.radius)
-        ) / minBulkReflect,
-        1.0
-    )
+local function getUnitVolume(unitDef)
+	local mo = unitDef.model
+	local dx = mo.maxx - mo.minx
+	local dy = mo.maxy - mo.miny
+	local dz = mo.maxz - mo.minz
+	local volume = dx * dy * dz
+
+	local cv = unitDef.collisionVolume
+
+	if cv.type == "sphere" or cv.type == "ellipsoid" then
+		-- (4/3)πr => (1/6)πABC
+		return volume * math.pi / 6
+	elseif cv.type == "cylinder" then
+		-- πr²h => (1/4)πABc
+		return volume * math.pi / 4
+	else
+		return volume
+	end
 end
 
---------------------------------------------------------------------------------------------------------------
--- Functions -------------------------------------------------------------------------------------------------
-
-local function RandomVector3()
-    local m1, m2, m3, m4       -- Marsaglia procedure:
-    repeat                     -- The method begins by sampling & rejecting points.
-        m1 = 2 * rand() - 1    -- The result can be transformed into radial coords.
-        m2 = 2 * rand() - 1    -- Rand floats are expensive, though. Might replace.
-        m3 = m1 * m1 + m2 * m2
-    until (m3 < 1)
-    m4 = sqrt(1 - m3)
-    return 2 * m1 * m4 , -- x
-           2 * m2 * m4 , -- y
-           1 -  2 * m3   -- z
-end
-
--- Randomness produces clumping at small sample sizes, so we scatter evenly-spaced vectors instead.
--- Credit to Hardin, Sloane, & Smith (and contribs).
-local packedSpheres = {
-    [1] = 0,
-    [2] = {  1, 0, 0,   -1, 0, 0  },
-    [3] = {  1, 0, 0,   -0.5, 0, 0.866025403784439,   -0.5, 0, -0.866025403784438  },
-    [4] = { -0.577350269072,  0.577350269072, -0.577350269072,  0.577350269072,  0.577350269072,  0.577350269072, -0.577350269072, -0.577350269072,  0.577350269072,  0.577350269072, -0.577350269072, -0.577350269072 },
-    [5] = { -1.478255937088018300e-01,  8.557801392177640800e-01,  4.957700547280610200e-01,  9.298520676823500700e-01, -3.330452755499895800e-01, -1.563840677968503200e-01, -7.820264758448114400e-01, -5.227348665222011400e-01, -3.393859902820995400e-01, -3.612306945786420600e-02, -5.056147808319168000e-01,  8.620027942282061400e-01,  3.612306958303366400e-02,  5.056147801034870400e-01, -8.620027946502272200e-01 },
-    [6] = {  0.212548255920, -0.977150570601,  0.000000000000, -0.977150570601, -0.212548255920,  0.000000000000, -0.212548255920,  0.977150570601,  0.000000000000,  0.977150570601,  0.212548255920,  0.000000000000,  0.000000000000,  0.000000000000,  1.000000000000,  0.000000000000,  0.000000000000, -1.000000000000 },
-    [7] = { -9.476914051796328000e-01, -2.052179514558175300e-01,  2.444720698749264500e-01,  8.503710682661692600e-01,  4.830848344829018500e-01,  2.085619547004717300e-01, -4.995609516538522300e-01,  3.276811928816584800e-01, -8.019126457503652500e-01, -3.344875986220292000e-01,  8.899589445240678700e-01,  3.099856826204648300e-01,  2.420381484495352800e-02, -9.924430055046316000e-01,  1.202957030483007100e-01,  5.426485704335360500e-02, -8.987314180840469400e-02,  9.944738024058507000e-01,  5.948684088498340500e-01, -2.881863468134767100e-01, -7.503867040818149600e-01 },
-    [8] = { -7.941044876934105800e-01,  3.289288487526511000e-01,  5.110810846464987100e-01,  3.289288487526511000e-01, -7.941044876934105800e-01, -5.110810846464987100e-01,  7.941044876934105800e-01,  3.289288487526511000e-01, -5.110810846464987100e-01, -3.289288487526511000e-01, -7.941044876934105800e-01,  5.110810846464987100e-01, -7.941044876934105800e-01, -3.289288487526511000e-01, -5.110810846464987100e-01,  3.289288487526511000e-01,  7.941044876934105800e-01,  5.110810846464987100e-01,  7.941044876934105800e-01, -3.289288487526511000e-01,  5.110810846464987100e-01, -3.289288487526511000e-01,  7.941044876934105800e-01, -5.110810846464987100e-01 },
+local useCrushingMass = {
+	wall           = true,
+	indestructable = true,
 }
 
-local function DistributedVectorSet(n)
-    if n == nil or n < 1 then return end
-    local vectors = packedSpheres[n] or {}
-    if vectors == {} and n <= maxSplitNumber then
-        -- Random samples are likely enough to look distributed for n > 8. Source: I made it up.
-        for ii = 1, 3*(n-1)+1, 3 do
-            vectors[ii], vectors[ii + 1], vectors[ii + 2] = RandomVector3()
-        end
-    end
-    return vectors
+local bulkDepth = 1
+
+local function getUnitBulk(unitDef)
+	-- Even with lower mass/metal, people see "bigger" as "more solid". Ape brain:
+	local volume = getUnitVolume(unitDef)
+
+	-- Height contributes less bulk, but tall units don't benefit as much from ground deflection.
+	-- Lower units, like Bulls, basically gain ground deflection on top of their unit deflection.
+	local height = 50 / math.clamp(unitDef.height, 1, 100) -- So set a cap and a peak at ~50.
+
+	-- NB: Mass is useless for us here. It serves several arbitrary purposes aside from "weight".
+	local fromHealth = sqrt(unitDef.health) -- [1, 1000000] => [1, 1000] approx
+	local fromMetal = sqrt(unitDef.metalCost) -- [0, 50000] => [0, 250] approx
+	local fromVolume = sqrt(volume / height) -- [0, 20000] => [1, 1000] approx
+
+	if useCrushingMass[unitDef.armorType] and unitDef.moveDef then
+		fromMetal = max(fromMetal, sqrt(unitDef.moveDef.crushStrength))
+	end
+
+	local bulkiness = (fromHealth + fromMetal + fromVolume) + sqrt(fromHealth * fromMetal)
+	bulkiness = math.clamp(bulkiness / minBulkReflect, 0, 1) -- Scaled vs. 100% terrain-like.
+	bulkiness = bulkiness ^ 0.64 -- Curve bulks upward, toward 1, to be much more noticeable.
+
+	if unitDef.customParams.decoyfor then
+		local decoyDef = UnitDefNames[unitDef.customParams.decoyfor]
+		if decoyDef then
+			if bulkDepth > 2 then
+				return bulkiness
+			end
+			bulkDepth = bulkDepth + 1
+			local decoyBulk = unitBulks[decoyDef.id] or getUnitBulk(decoyDef)
+			bulkDepth = bulkDepth - 1
+			bulkiness = (bulkiness + decoyBulk) * 0.5 -- cheat slightly
+		end
+	end
+
+	return bulkiness
 end
 
-local function GetSurfaceDeflection(explArea, projSpeed, nearCheck, ex, ey, ez, bouncing)
-    local distSurface = ey - spGetGroundHeight(ex, ez)
-    local x, y, z, s  = spGetGroundNormal(ex, ez, false)
-
-    -- If not in close contact with the surface, get a better guess.
-    -- This uses naive geometry, but it's cheap on ops and not too bad.
-    if distSurface > 12 then
-        local n     = cos(s) * sin(s) * distSurface
-        distSurface = ey - spGetGroundHeight(ex+x*n, ez+z*n)
-        x, y, z, _  = spGetGroundNormal(ex+x*n, ez+z*n, false)
-        distSurface = abs(x*ex + y*ey + z*ez)
-        x, y, z     = x / distSurface, y / distSurface, z / distSurface
-    end
-
-    if not bouncing then
-        local scale = sqrt(projSpeed) / max(12, distSurface) -- idk, seems to work
-        return { x * scale, y * scale, z * scale }
-    else
-        -- No easy way to get units by collider distance; I believe this is by midpoint:
-        local collisions = spGetUnitsInSphere(ex, ey, ez, max(nearCheck, 80)) -- 80 is a fairly wide net.
-        -- When hitting a unit directly, we can determine how much to "bounce" off it.
-        -- This is used to keep grenades-of-grenades from detonating on contact instead of spreading out.
-        local bounce, radius, ux, uy, uz, cx, cy, cz, cw
-        for _, uid in pairs(collisions) do
-            bounce = unitBulk[spGetUnitDefID(uid)]
-            -- Arbitrary cutoff to ignore cheap, spammy units.
-            if bounce > 0.05 then
-                radius = spGetUnitRadius(uid)
-                ux, uy, uz = spGetUnitPosition(uid, true)
-
-                cx = ex - ux
-                cy = ey - uy
-                cz = ez - uz
-                cw = cx * cx + cy * cy + cz * cz
-                cw = cw * max(1.0, cw - radius * radius)
-
-                x = x + bounce * (1 - abs(cx) / cw) * sign(cx)
-                y = y + bounce * (1 - abs(cy) / cw) * sign(cy)
-                z = z + bounce * (1 - abs(cz) / cw) * sign(cz)
-            end
-        end
-        return { x, y, z }
-    end
+for unitDefID, unitDef in pairs(UnitDefs) do
+	local bulk = 0
+	if not (unitDef.customParams.decoration or unitDef.customParams.virtualunit) then
+		bulk = tonumber(unitDef.customParams.bulk_rating) or getUnitBulk(unitDef)
+	end
+	unitBulks[unitDefID] = bulk
 end
 
-local function SpawnClusterProjectiles(data, attackerID, projID, ex, ey, ez, deflect)
-    local projNum = data.number
-    local projVel = data.projVel
-
-    spawnCache.owner = attackerID or -1
-    spawnCache.ttl   = data.projTtl
-
-    -- Initial direction vectors are evenly spaced.
-    local distribute = DistributedVectorSet(projNum)
-
-    local vx, vy, vz, dist, norm
-    for ii = 0, (projNum-1) do
-        -- Avoid shooting into terrain by adding deflection.
-        dist = min(1, (data.explVel + data.projVel) / 12) * (data.bouncing and 4 or 1)
-        vx = distribute[(3*ii+1)] + deflect[1] * dist
-        vy = distribute[(3*ii+2)] + deflect[2] * dist
-        vz = distribute[(3*ii+3)] + deflect[3] * dist
-
-        -- When the initial directions are not random, add jitter.
-        if projNum <= #packedSpheres then
-            vx = vx + rand(-projNum, projNum) / projNum * 0.86
-            vy = vy + rand(-projNum, projNum) / projNum * 0.42
-            vz = vz + rand(-projNum, projNum) / projNum * 0.86
-        end
-
-        -- Adjust vector length to the speed/magnitude.
-        norm = sqrt(vx*vx + vy*vy + vz*vz) or 1
-        vx = vx * projVel / norm
-        vy = vy * projVel / norm
-        vz = vz * projVel / norm
-        spawnCache.speed = { vx, vy, vz }
-
-        -- Pre-scatter projectiles.
-        spawnCache.pos = { ex + vx*4, ey + vy*2*min(4, max(1, projVel / (abs(vx) + abs(vz)))), ez + vz*4 }
-
-        spSpawnProjectile(data.projDef, spawnCache)
-    end
+-- The value 0.1 is very low for an individual unit, but could potentially add up in groups:
+local bulkMin = UnitDefNames[minUnitBounces] and unitBulks[UnitDefNames[minUnitBounces].id] or 0.1
+for unitDefID in ipairs(UnitDefs) do
+	if unitBulks[unitDefID] < bulkMin then
+		unitBulks[unitDefID] = nil
+	end
 end
 
---------------------------------------------------------------------------------------------------------------
--- Gadget callins --------------------------------------------------------------------------------------------
+local spawnCache  = {
+	pos     = { 0, 0, 0 },
+	speed   = { 0, 0, 0 },
+	owner   = 0,
+	ttl     = defaultSpawnTtl,
+	gravity = mapGravity,
+}
+
+local directions = DirectionsUtil.Directions
+local maxDataNum = 2
+for _, data in pairs(clusterWeaponDefs) do
+	if data.number > maxDataNum then maxDataNum = data.number end
+end
+DirectionsUtil.ProvisionDirections(maxDataNum)
+
+--------------------------------------------------------------------------------
+-- Functions -------------------------------------------------------------------
+
+-- Treat water as the dominant term, with a max deflection, past a given depth.
+local waterDepthDeflects = 1 / waterDepthCoef
+local waterFullDeflection = 0.85 -- 1 - vertical response loss
+
+---Water is generally incompressible so acts like solid terrain of lower density
+-- when it takes hard impacts or impulses. We take a fast estimate of its added
+-- bulk to the solid terrain below and shift the surface direction toward level.
+---@param slope number in radians? in what? is this [0, 1]?
+---@param elevation number in elmos, always negative
+---@return number percentX
+---@return number percentY
+---@return number percentZ
+---@return number depth
+local function getWaterDeflection(slope, elevation)
+	elevation = max(elevation * waterDepthCoef, waterDepthDeflects)
+	local waterDeflectFraction = min(1, elevation / waterDepthDeflects)
+
+	if slope == 1 and waterDeflectFraction == 1 then
+		return 0, waterFullDeflection, 0, elevation
+	else
+		slope = slope * (1 - waterDeflectFraction)
+		local dy = waterFullDeflection * (1 - slope)
+		local dxz = 1 - slope
+		return dxz, dy, dxz, elevation
+	end
+end
+
+---Deflection from solid terrain and unit collider surfaces plus water by depth.
+local function getSurfaceDeflection(x, y, z)
+	local elevation = spGetGroundHeight(x, z)
+	local separation = y - elevation
+	local dx, dy, dz, slope = spGetGroundNormal(x, z, true)
+
+	-- On sloped terrain, the nearest point on the surface is up the slope.
+	if slope > 0.1 or slope * separation > 10 then
+		local horizontalNormal = diag(dx, dz)
+
+		-- Safeguard against division by zero (when terrain is perfectly flat in x,z)
+		if horizontalNormal > 0.001 then
+			local shiftXZ = separation * cos(slope) * sin(slope) / horizontalNormal
+			local shiftX = x - dx * shiftXZ -- Next surface x, z
+			local shiftZ = z - dz * shiftXZ
+			elevation = max(elevation, spGetGroundHeight(shiftX, shiftZ))
+			dx, dy, dz, slope = spGetGroundNormal(shiftX, shiftZ, true)
+			separation = y - elevation
+		end
+		-- If horizontal normal is zero, skip the slope calculation (perfectly flat terrain)
+	end
+
+	if elevation < 0 then
+		local px, py, pz, depth = getWaterDeflection(slope, elevation)
+		dx, dy, dz = dx * px, dy * py, dz * pz
+		separation = y - depth
+	end
+
+	-- Terrain can have a concave contour, so we need this extra ~30%.
+	-- Unit max bulk is 1.0 which is fine, since colliders are convex.
+	separation = 1.3 / diag(max(1, separation))
+	dx = dx * separation
+	dy = dy * separation
+	dz = dz * separation
+
+	-- Additional deflection from units, from none to solid-terrain-like.
+	local unitsNearby = spGetUnitsInSphere(x, y, z, maxUnitRadius)
+	local bounce, unitX, unitY, unitZ, radius
+
+	for _, unitID in ipairs(unitsNearby) do
+		bounce = unitBulks[spGetUnitDefID(unitID)]
+		if bounce then
+			_,_,_,unitX,unitY,unitZ = spGetUnitPosition(unitID, true)
+			radius = spGetUnitRadius(unitID)
+			if unitY + radius > 0 then
+				unitX, unitY, unitZ = x - unitX, y - unitY, z - unitZ
+				separation = diag(unitX, unitY, unitZ) / radius
+				-- Even assuming that the explosion is near to the collider,
+				-- past some N x radius, we would not expect any deflection:
+				if separation < 2 then
+					bounce = bounce / max(1, separation)
+					local theta_z = atan2(unitX, unitZ)
+					local phi_y = atan2(unitY, diag(unitX, unitZ))
+					local cosy = cos(phi_y)
+					dx = dx + bounce * sin(theta_z) * cosy
+					dy = dy + bounce * sin(phi_y)
+					dz = dz + bounce * cos(theta_z) * cosy
+				end
+			end
+		end
+	end
+
+	return dx, dy, dz
+end
+
+local function inheritMomentum(projectileID)
+	local vx, vy, vz, vw = Spring.GetProjectileVelocity(projectileID)
+	-- Apply major loss from scattering (~50%) and reduce hyperspeeds (1 is convenient).
+	local scale = 0.5 / max(vw, 1)
+	return vx * scale, vy * scale, vz * scale
+end
+
+local function spawnClusterProjectiles(data, x, y, z, attackerID, projectileID)
+	local clusterDefID = data.weaponID
+	local projectileCount = data.number
+	local projectileSpeed = data.weaponSpeed
+	local randomness = 1 / sqrt(projectileCount - 2) + 0.1
+
+	local params = spawnCache
+	params.owner = attackerID or -1
+	params.ttl = data.weaponTtl
+	local speed = params.speed
+	local position = params.pos
+
+	local deflectX, deflectY, deflectZ = getSurfaceDeflection(x, y, z)
+
+	if y - spGetGroundHeight(x, z) < 1 then
+		-- Only inherit momentum vs terrain hits so we do not bounce
+		-- directly into a unit that we should be scattering around.
+		local inheritX, inheritY, inheritZ = inheritMomentum(projectileID)
+		deflectX = deflectX + inheritX
+		deflectY = deflectY + inheritY
+		deflectZ = deflectZ + inheritZ
+	end
+
+	local directionVectors = directions[projectileCount]
+
+	for i = 0, projectileCount - 1 do
+		local velocityX = directionVectors[3 * i + 1] + deflectX
+		local velocityY = directionVectors[3 * i + 2] + deflectY
+		local velocityZ = directionVectors[3 * i + 3] + deflectZ
+		local velocityW
+
+		repeat
+			velocityX = velocityX + (rand() - 0.5) * randomness * 2
+			velocityY = velocityY + (rand() - 0.5) * randomness * 2
+			velocityZ = velocityZ + (rand() - 0.5) * randomness * 2
+			velocityW = diag(velocityX, velocityY, velocityZ)
+		until velocityW ~= 0 -- prevent div-zero
+
+		local randomization = (1 + rand() * randomness) / (1 + randomness)
+		local normalization = (projectileSpeed / velocityW) * randomization
+
+		velocityX = velocityX * normalization
+		velocityY = velocityY * normalization
+		velocityZ = velocityZ * normalization
+
+		speed[1] = velocityX
+		speed[2] = velocityY
+		speed[3] = velocityZ
+
+		position[1] = x + velocityX * gameSpeed / 2
+		position[2] = y + velocityY * gameSpeed / 2
+		position[3] = z + velocityZ * gameSpeed / 2
+
+		spSpawnProjectile(clusterDefID, params)
+	end
+end
+
+--------------------------------------------------------------------------------
+-- Gadget callins --------------------------------------------------------------
 
 function gadget:Initialize()
-    for wdid, _ in pairs(dataTable) do
-        SetWatchExplosion(wdid, true)
-    end
+	if not next(clusterWeaponDefs) then
+		Spring.Log(gadget:GetInfo().name, LOG.INFO, "Removing gadget. No weapons found.")
+		gadgetHandler:RemoveGadget(self)
+		return
+	end
+
+	for weaponDefID in pairs(clusterWeaponDefs) do
+		Script.SetWatchExplosion(weaponDefID, true)
+	end
 end
 
-function gadget:Explosion(weaponDefID, ex, ey, ez, attackerID, projID)
-    if not dataTable[weaponDefID] then return end
-
-    weaponCache = dataTable[weaponDefID]
-
-    -- Scatter munitions away from terrain (and heavy units) as appropriate.
-    local deflect = GetSurfaceDeflection(
-        weaponCache.explAoe,
-        weaponCache.projVel,
-        weaponCache.colDist,
-        ex, ey, ez,
-        weaponCache.bouncing
-    )
-
-    SpawnClusterProjectiles(weaponCache, attackerID, projID, ex, ey, ez, deflect)
+function gadget:Explosion(weaponDefID, x, y, z, attackerID, projectileID)
+	local weaponData = clusterWeaponDefs[weaponDefID]
+	if weaponData then
+		spawnClusterProjectiles(weaponData, x, y, z, attackerID, projectileID)
+	end
 end
